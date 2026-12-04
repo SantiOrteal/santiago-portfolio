@@ -208,6 +208,8 @@ const localizedContent = {
       inExperience: "Experiencia",
       usedElsewhere: "En mi día a día y en mis proyectos personales.",
       closeUsage: "Cerrar",
+      pauseLabel: "Pausar el cambio automático",
+      playLabel: "Reanudar el cambio automático",
       items: [
         {
           title: "Interfaces para operaciones reales",
@@ -618,6 +620,8 @@ const localizedContent = {
       inExperience: "Experience",
       usedElsewhere: "In my day-to-day work and personal projects.",
       closeUsage: "Close",
+      pauseLabel: "Pause auto-advance",
+      playLabel: "Resume auto-advance",
       items: [
         {
           title: "Interfaces for real operations",

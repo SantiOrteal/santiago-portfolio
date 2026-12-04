@@ -591,14 +591,6 @@ html:has(dialog[open]) {
 /* ---------------------------------------------------------------------------
    "How I work" illustrations (SkillVisuals.jsx) and panel transitions
 --------------------------------------------------------------------------- */
-@keyframes sv-autoplay {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
 .sv-swap {
   animation: sv-swap 0.55s var(--ease-out-expo) both;
 }

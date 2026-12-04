@@ -27,6 +27,17 @@ export const BIT_SECTIONS = ["about", "experience", "projects", "skills", "homel
 /** Fills "{name}" placeholders in a script line. */
 export const fill = (str, vars = {}) => str.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 
+/**
+ * Looks up a line in Bit's script by key ("say.copied" or ["tour", "about"])
+ * and fills its placeholders. Bit stores keys instead of text, so whatever it
+ * is saying switches language together with the rest of the page.
+ */
+export const scriptLine = (script, key, vars) => {
+  const path = Array.isArray(key) ? key : key.split(".");
+  const value = path.reduce((obj, k) => obj?.[k], script);
+  return typeof value === "string" ? fill(value, vars) : "";
+};
+
 // Storage can throw in private windows or with blocked site data.
 export const storage = {
   get(store, key) {
