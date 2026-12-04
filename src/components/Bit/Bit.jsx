@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { getContent, profile } from "../../data/content";
 import { useLanguage } from "../../context/LanguageContext";
 import { useScrollSpy } from "../../hooks/useScroll";
-import { BIT_EVENT, BIT_SECTIONS, BIT_STATE_EVENT, MINIMIZED_KEY, fill, storage } from "../../lib/bit";
+import { BIT_EVENT, BIT_SECTIONS, BIT_STATE_EVENT, MINIMIZED_KEY, scriptLine, storage } from "../../lib/bit";
 import { openTerminal } from "../../lib/terminal";
 import BitFace from "./BitFace";
 
@@ -20,7 +20,7 @@ const MOOD_MS = { talking: 1800, happy: 2400, sad: 3500, dance: 3200, listening:
 const media = (q) => window.matchMedia(q).matches;
 const scrollToSection = (id) => document.getElementById(id)?.scrollIntoView();
 
-function Bubble({ message, closeLabel, onClose, onAction }) {
+function Bubble({ message, t, closeLabel, onClose, onAction }) {
   return (
     <div
       key={message.id}
@@ -34,7 +34,7 @@ function Bubble({ message, closeLabel, onClose, onAction }) {
       >
         <X size={13} strokeWidth={1.75} />
       </button>
-      <p>{message.text}</p>
+      <p>{t(message.key, message.vars)}</p>
       {message.actions?.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {message.actions.map((item, i) => (
@@ -48,7 +48,7 @@ function Bubble({ message, closeLabel, onClose, onAction }) {
                   : "border border-border text-ink-muted hover:border-blue hover:text-ink"
               }`}
             >
-              {item.label}
+              {t(item.label)}
             </button>
           ))}
         </div>
@@ -145,11 +145,18 @@ export default function Bit() {
     if (MOOD_MS[nextMood]) later("mood", () => setMood("idle"), MOOD_MS[nextMood]);
   };
 
-  /** Shows a bubble. Bubbles with buttons stay longer so people can answer. */
-  const say = (text, { mood: nextMood = "talking", actions, ms } = {}) => {
+  /** Resolves a script key in the current language. */
+  const t = (key, vars) => scriptLine(script, key, vars);
+
+  /**
+   * Shows a bubble. Takes a script key, not text, so the bubble follows
+   * language changes. Bubbles with buttons stay longer so people can answer.
+   */
+  const say = (key, { mood: nextMood = "talking", actions, ms, vars } = {}) => {
+    const text = t(key, vars);
     lastSaid.current = Date.now();
     setMenuOpen(false); // whatever Bit says takes over the menu
-    setMessage({ id: lastSaid.current, text, actions });
+    setMessage({ id: lastSaid.current, key, vars, actions });
     react(nextMood);
     const duration = ms ?? (actions ? 15000 : Math.min(9000, 3500 + text.length * 45));
     later("message", () => setMessage(null), duration);
@@ -164,7 +171,7 @@ export default function Bit() {
   const tourStep = (i) => {
     if (i >= BIT_SECTIONS.length) {
       tour.current = null;
-      say(script.tourDone, { mood: "happy", ms: 9000 });
+      say("tourDone", { mood: "happy", ms: 9000 });
       return;
     }
     const id = BIT_SECTIONS[i];
@@ -172,11 +179,11 @@ export default function Bit() {
     seen.current.add(id);
     scrollToSection(id);
     const isLast = i === BIT_SECTIONS.length - 1;
-    say(script.tour[id], {
+    say(["tour", id], {
       ms: 30000,
       actions: [
-        { label: isLast ? script.finish : script.next, action: "tour-next" },
-        { label: script.exitTour, action: "dismiss" },
+        { label: isLast ? "finish" : "next", action: "tour-next" },
+        { label: "exitTour", action: "dismiss" },
       ],
     });
   };
@@ -184,9 +191,9 @@ export default function Bit() {
   const copyEmail = async () => {
     try {
       await navigator.clipboard.writeText(profile.email);
-      say(script.say.copied, { mood: "happy" });
+      say("say.copied", { mood: "happy" });
     } catch {
-      say(fill(script.say.copyFailed, { email: profile.email }), { mood: "sad" });
+      say("say.copyFailed", { mood: "sad", vars: { email: profile.email } });
     }
   };
 
@@ -197,23 +204,23 @@ export default function Bit() {
       case "tour-next":
         return tourStep((tour.current ?? -1) + 1);
       case "tour-no":
-        return say(script.tourNoReply);
+        return say("tourNoReply");
       case "dismiss":
         return dismiss();
       case "projects":
         scrollToSection("projects");
-        return say(script.say.projects, { mood: "happy" });
+        return say("say.projects", { mood: "happy" });
       case "contact":
         tour.current = null;
         scrollToSection("contact");
-        return say(script.say.contact, { mood: "happy" });
+        return say("say.contact", { mood: "happy" });
       case "copy":
         return copyEmail();
       case "terminal":
         dismiss();
         return openTerminal();
       case "fact":
-        say(script.facts[factIndex.current % script.facts.length], { ms: 9000 });
+        say(["facts", factIndex.current % script.facts.length], { ms: 9000 });
         factIndex.current += 1;
         return;
       case "minimize":
@@ -222,7 +229,7 @@ export default function Bit() {
         return storage.set("localStorage", MINIMIZED_KEY, "1");
       case "dance":
         setMinimized(false);
-        return say(script.say.dance, { mood: "dance", ms: 3200 });
+        return say("say.dance", { mood: "dance", ms: 3200 });
       default:
     }
   };
@@ -246,11 +253,11 @@ export default function Bit() {
   const greet = useEffectEvent(() => {
     if (!chatty || minimized || storage.get("sessionStorage", GREETED_KEY)) return;
     storage.set("sessionStorage", GREETED_KEY, "1");
-    say(script.greeting, {
+    say("greeting", {
       mood: "happy",
       actions: [
-        { label: script.tourYes, action: "tour-start" },
-        { label: script.tourNo, action: "tour-no" },
+        { label: "tourYes", action: "tour-start" },
+        { label: "tourNo", action: "tour-no" },
       ],
     });
   });
@@ -273,7 +280,7 @@ export default function Bit() {
     if (!visible || minimized || !chatty || isBusy() || seen.current.has(id)) return;
     if (Date.now() - lastSaid.current < QUIET_GAP_MS) return;
     seen.current.add(id);
-    say(script.sections[id]);
+    say(["sections", id]);
   });
 
   useEffect(() => {
@@ -294,7 +301,7 @@ export default function Bit() {
     if (minimized) return;
 
     // On phones Bit only changes its face; no bubbles over the content.
-    const comment = (text, opts = {}) => (chatty ? say(text, opts) : react(opts.mood ?? "talking"));
+    const comment = (key, opts = {}) => (chatty ? say(key, opts) : react(opts.mood ?? "talking"));
 
     switch (type) {
       case "copied":
@@ -306,29 +313,30 @@ export default function Bit() {
         clearTimeout(timers.current.mood);
         return setMood("thinking");
       case "sent":
-        return comment(script.say.sent, { mood: "happy" });
+        return comment("say.sent", { mood: "happy" });
       case "mailto":
-        return comment(script.say.mailto, { mood: "happy" });
+        return comment("say.mailto", { mood: "happy" });
       case "error":
-        return comment(script.say.sendError, {
+        return comment("say.sendError", {
           mood: "sad",
-          actions: [{ label: script.copyAction, action: "copy" }],
+          actions: [{ label: "copyAction", action: "copy" }],
         });
       case "run":
-        return comment(script.say.run, { mood: "happy" });
+        return comment("say.run", { mood: "happy" });
       case "unavailable":
-        return comment(script.say.unavailable, { mood: "sad", ms: 4500 });
+        return comment("say.unavailable", { mood: "sad", ms: 4500 });
       case "pinged":
-        return comment(script.say.pinged, { mood: "happy" });
+        return comment("say.pinged", { mood: "happy" });
       case "tech":
-        if (!isBusy()) comment(fill(script.say.tech, { tech }));
+        if (!isBusy()) comment("say.tech", { vars: { tech } });
         return;
       case "project": {
         if (!title || isBusy()) return;
-        const lines = script.project;
-        return comment(fill(lines[Math.floor(Math.random() * lines.length)], { title }), {
+        const pick = Math.floor(Math.random() * script.project.length);
+        return comment(["project", pick], {
           mood: "happy",
-          actions: [{ label: script.menu.contact, action: "contact" }],
+          vars: { title },
+          actions: [{ label: "menu.contact", action: "contact" }],
         });
       }
       default:
@@ -371,7 +379,7 @@ export default function Bit() {
   const wake = useEffectEvent(() => {
     if (mood === "sleeping") {
       setMood("idle");
-      if (chatty && !minimized) say(script.say.wake, { mood: "happy" });
+      if (chatty && !minimized) say("say.wake", { mood: "happy" });
     }
     nap();
   });
@@ -430,7 +438,7 @@ export default function Bit() {
   const restore = () => {
     setMinimized(false);
     storage.set("localStorage", MINIMIZED_KEY, "0");
-    say(script.say.back, { mood: "happy" });
+    say("say.back", { mood: "happy" });
   };
 
   const menuItems = ["tour-start", "projects", "contact", "copy", "terminal", "fact", "minimize"].map(
@@ -446,7 +454,7 @@ export default function Bit() {
     >
       {/* screen readers hear what Bit says without having to find the bubble */}
       <div aria-live="polite" className="sr-only">
-        {message?.text}
+        {message && t(message.key, message.vars)}
       </div>
 
       {minimized ? (
@@ -473,7 +481,7 @@ export default function Bit() {
             />
           ) : (
             message && (
-              <Bubble message={message} closeLabel={script.closeBubble} onClose={dismiss} onAction={runAction} />
+              <Bubble message={message} t={t} closeLabel={script.closeBubble} onClose={dismiss} onAction={runAction} />
             )
           )}
 

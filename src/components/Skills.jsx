@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, ArrowDownRight, LayoutDashboard, Rocket, Workflow, X } from "lucide-react";
+import { Activity, ArrowDownRight, LayoutDashboard, Pause, Play, Rocket, Workflow, X } from "lucide-react";
 import { useSpotlight } from "../hooks/usePointer";
 import { useReveal } from "../hooks/useReveal";
 import { getContent } from "../data/content";
@@ -11,6 +11,13 @@ import SkillVisual from "./SkillVisuals";
 
 const icons = [LayoutDashboard, Activity, Rocket, Workflow];
 const AUTOPLAY_MS = 7000;
+const RING = 2 * Math.PI * 14; // circumference of the countdown ring (r = 14)
+
+/** Draws the countdown (0–1) on the active tab's ring and bar. */
+function paintProgress(bar, ring, p) {
+  if (bar) bar.style.transform = `scaleX(${p})`;
+  if (ring) ring.style.strokeDashoffset = String(RING * (1 - p));
+}
 
 const prefersReduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -60,8 +67,9 @@ function Usage({ tech, content, labels, onClose }) {
 /**
  * "How I work": a list of strengths on one side and a large panel on the
  * other with an animated illustration, the tech used and the evidence.
- * The list advances on its own while the section is on screen; hovering,
- * focusing or choosing anything stops it so people can read in peace.
+ * The list advances on its own while the section is on screen, with a
+ * countdown ring and bar on the active tab and a pause/play button.
+ * Choosing anything hands control to the visitor (play resumes it).
  */
 export default function Skills() {
   const { language } = useLanguage();
@@ -73,7 +81,6 @@ export default function Skills() {
   const [tech, setTech] = useState(null); // open usage panel
   const [autoplay, setAutoplay] = useState(() => !prefersReduced());
   const [inView, setInView] = useState(false);
-  const [hold, setHold] = useState(false); // hover or keyboard focus inside
   const [pulse, setPulse] = useState(false);
   const sectionRef = useRef(null);
   const revealRef = useReveal();
@@ -133,7 +140,38 @@ export default function Skills() {
     e.currentTarget.parentElement.children[next]?.focus();
   };
 
-  const running = autoplay && inView && !hold;
+  // Auto-advance, driven from JS so it never depends on CSS animations.
+  const running = autoplay && inView;
+  const count = items.length;
+  const barRef = useRef(null);
+  const ringRef = useRef(null);
+  const elapsed = useRef(0);
+
+  // Every strength starts its countdown from zero.
+  useEffect(() => {
+    elapsed.current = 0;
+    paintProgress(barRef.current, ringRef.current, 0);
+  }, [active, autoplay]);
+
+  useEffect(() => {
+    if (!running) return;
+    let frame;
+    let last = performance.now();
+    const tick = (now) => {
+      elapsed.current += now - last;
+      last = now;
+      const p = Math.min(1, elapsed.current / AUTOPLAY_MS);
+      paintProgress(barRef.current, ringRef.current, p);
+      if (p >= 1) {
+        elapsed.current = 0;
+        setActive((a) => (a + 1) % count);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [running, count]);
+
   const item = items[active];
   const Icon = icons[active % icons.length];
 
@@ -148,10 +186,6 @@ export default function Skills() {
 
         <div
           ref={revealRef}
-          onPointerEnter={() => setHold(true)}
-          onPointerLeave={() => setHold(false)}
-          onFocus={() => setHold(true)}
-          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHold(false)}
           className="reveal mt-12 grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.45fr)] lg:gap-6"
         >
           {/* strengths list: vertical on desktop, a swipeable row on phones */}
@@ -181,13 +215,32 @@ export default function Skills() {
                       : "border-border-soft bg-surface/30 hover:border-border hover:bg-surface/60 lg:hover:translate-x-1"
                   }`}
                 >
-                  <span className="flex items-baseline gap-4">
-                    <span
-                      className={`font-mono text-[12px] transition-colors duration-300 ${
-                        selected ? "text-blue-soft" : "text-ink-dim"
-                      }`}
-                    >
-                      {String(i + 1).padStart(2, "0")}
+                  <span className="flex items-center gap-3">
+                    {/* number inside the countdown ring */}
+                    <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+                      <svg viewBox="0 0 32 32" className="absolute inset-0 -rotate-90" aria-hidden="true">
+                        <circle cx="16" cy="16" r="14" className="fill-none stroke-border-soft" strokeWidth="2" />
+                        {selected && autoplay && (
+                          <circle
+                            ref={ringRef}
+                            cx="16"
+                            cy="16"
+                            r="14"
+                            className="fill-none stroke-blue"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeDasharray={RING}
+                            strokeDashoffset={RING}
+                          />
+                        )}
+                      </svg>
+                      <span
+                        className={`font-mono text-[11px] transition-colors duration-300 ${
+                          selected ? "text-blue-soft" : "text-ink-dim"
+                        }`}
+                      >
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
                     </span>
                     <span
                       className={`font-display text-[17px] font-medium leading-snug transition-colors duration-300 ${
@@ -197,24 +250,20 @@ export default function Skills() {
                       {strength.title}
                     </span>
                   </span>
-                  <span className="mt-1.5 block pl-9 font-mono text-[11px] text-ink-dim">
+                  <span className="mt-1 block pl-11 font-mono text-[11px] text-ink-dim">
                     {strength.evidence}
                   </span>
 
-                  {/* autoplay progress; finishing it moves to the next strength */}
-                  <span className="absolute inset-x-0 bottom-0 h-[2px] bg-border-soft/60">
-                    {selected && autoplay && (
+                  {/* countdown bar: when it fills up, the next strength shows */}
+                  {selected && autoplay && (
+                    <span className="absolute inset-x-0 bottom-0 h-[3px] bg-blue-dim/40">
                       <span
-                        key={active}
-                        onAnimationEnd={() => setActive((a) => (a + 1) % items.length)}
-                        className="block h-full origin-left bg-gradient-to-r from-blue to-violet"
-                        style={{
-                          animation: `sv-autoplay ${AUTOPLAY_MS}ms linear forwards`,
-                          animationPlayState: running ? "running" : "paused",
-                        }}
+                        ref={barRef}
+                        className="block h-full origin-left bg-gradient-to-r from-blue to-violet shadow-[0_0_10px_rgba(91,141,239,0.7)]"
+                        style={{ transform: "scaleX(0)" }}
                       />
-                    )}
-                  </span>
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -230,6 +279,17 @@ export default function Skills() {
               pulse ? "flash-target" : ""
             }`}
           >
+            {/* pause / resume the automatic change */}
+            <button
+              type="button"
+              onClick={() => setAutoplay((on) => !on)}
+              aria-label={autoplay ? skills.pauseLabel : skills.playLabel}
+              title={autoplay ? skills.pauseLabel : skills.playLabel}
+              className="absolute left-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-bg/70 text-ink-muted backdrop-blur-md transition-colors duration-300 hover:border-blue hover:text-ink"
+            >
+              {autoplay ? <Pause size={13} strokeWidth={2} /> : <Play size={13} strokeWidth={2} />}
+            </button>
+
             <div key={active} className="sv-swap">
               {/* illustration on a blueprint grid */}
               <div className="relative h-48 border-b border-border-soft bg-bg/40 md:h-64">
